@@ -1,0 +1,114 @@
+import os
+from flask import Flask, request, jsonify
+import requests
+from datetime import datetime
+
+app = Flask(__name__)
+
+# Данные из переменных окружения (безопаснее)
+BOT_TOKEN = os.environ.get('BOT_TOKEN', '8399000058:AAG9-aUm8USwDv7i9mH9FdzjRrDWE-7jz2A')
+CHAT_ID = os.environ.get('CHAT_ID', '6008280526')
+
+def send_telegram_message(message):
+    """Отправка сообщения в Telegram"""
+    url = f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage"
+    
+    payload = {
+        'chat_id': CHAT_ID,
+        'text': message,
+        'parse_mode': 'HTML'
+    }
+    
+    try:
+        response = requests.post(url, json=payload, timeout=10)
+        if response.status_code == 200:
+            print("✅ Сообщение отправлено в Telegram")
+            return True
+        else:
+            print(f"❌ Ошибка Telegram: {response.text}")
+            return False
+    except Exception as e:
+        print(f"❌ Ошибка отправки: {e}")
+        return False
+
+@app.route('/')
+def home():
+    return """
+    <h1>🤖 TradingView Telegram Bot</h1>
+    <p>Бот активен и готов принимать сигналы!</p>
+    <p>Webhook URL: <code>/webhook/tradingview</code></p>
+    <p>Тест: <a href="/test">/test</a></p>
+    """
+
+@app.route('/webhook/tradingview', methods=['POST', 'GET'])
+def tradingview_webhook():
+    """Основной вебхук для TradingView"""
+    try:
+        if request.method == 'GET':
+            return jsonify({'status': 'success', 'message': 'Webhook активен'})
+        
+        # Получаем данные
+        if request.is_json:
+            data = request.get_json()
+        else:
+            data = request.form.to_dict()
+        
+        print(f"📊 Данные: {data}")
+        
+        # Извлекаем данные
+        symbol = data.get('symbol', data.get('ticker', 'Unknown'))
+        signal_type = data.get('type', data.get('action', 'Unknown'))
+        price = data.get('price', data.get('close', 'Unknown'))
+        rsi = data.get('rsi', 'N/A')
+        
+        # Форматируем сообщение
+        emoji = "🟢" if signal_type.upper() in ['LONG', 'BUY'] else "🔴" if signal_type.upper() in ['SHORT', 'SELL'] else "⚪"
+        
+        message = f"""
+{emoji} <b>TradingView Signal</b> {emoji}
+
+📊 <b>Symbol:</b> {symbol}
+🎯 <b>Signal:</b> {signal_type.upper()}
+💰 <b>Price:</b> {price}
+📈 <b>RSI:</b> {rsi}
+🕒 <b>Time:</b> {datetime.now().strftime('%H:%M:%S')}
+
+#TradingView #{symbol.replace('/', '')}
+        """.strip()
+        
+        # Отправляем в Telegram
+        success = send_telegram_message(message)
+        
+        if success:
+            return jsonify({'status': 'success', 'message': 'Signal sent'})
+        else:
+            return jsonify({'status': 'error', 'message': 'Failed to send'}), 500
+            
+    except Exception as e:
+        print(f"💥 Ошибка: {e}")
+        return jsonify({'status': 'error', 'message': str(e)}), 500
+
+@app.route('/test')
+def test_signal():
+    """Тестовый сигнал"""
+    test_message = """
+🟢 <b>TEST SIGNAL</b> 🟢
+
+📊 <b>Symbol:</b> BTC/USDT  
+🎯 <b>Signal:</b> LONG
+💰 <b>Price:</b> 42500.50
+📈 <b>RSI:</b> 23.5
+🕒 <b>Time:</b> TEST
+
+#TradingView #TEST
+    """.strip()
+    
+    success = send_telegram_message(test_message)
+    
+    if success:
+        return jsonify({'status': 'success', 'message': 'Test sent'})
+    else:
+        return jsonify({'status': 'error', 'message': 'Test failed'})
+
+if __name__ == '__main__':
+    app.run(host='0.0.0.0', port=int(os.environ.get('PORT', 5000)))
